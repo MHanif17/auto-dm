@@ -188,6 +188,10 @@ const debugTokenSchema = z.object({
     .optional(),
 });
 
+const assignedIgAccountsSchema = z.object({
+  data: z.array(unifiedIgAccountSchema).optional(),
+});
+
 async function fetchUnifiedInstagramProfile(
   accessToken: string,
   appId: string,
@@ -195,8 +199,34 @@ async function fetchUnifiedInstagramProfile(
 ): Promise<{ user_id: string; username: string; name?: string; profile_picture_url?: string }> {
   const errors: string[] = [];
 
-  // 1. Primary path for Unified Login (works without business_management):
-  //    inspect granular_scopes via /debug_token to get the authorized Instagram account ID(s), then fetch /{igId}.
+  // 1. Official Meta Unified Login endpoint for Business Integration System User Access Tokens:
+  //    GET /me/assigned_instagram_accounts
+  for (const fields of ["id,username,name,profile_picture_url", "id,username"]) {
+    try {
+      const assigned = await graphRequest({
+        path: "/me/assigned_instagram_accounts",
+        query: { fields },
+        accessToken,
+        schema: assignedIgAccountsSchema,
+      });
+      const ig = assigned.data?.[0];
+      if (ig) {
+        return {
+          user_id: ig.id,
+          username: ig.username,
+          name: ig.name,
+          profile_picture_url: ig.profile_picture_url,
+        };
+      }
+      errors.push(`/me/assigned_instagram_accounts(${fields}): empty data`);
+    } catch (err) {
+      const msg = safeErrorMessage(err, [accessToken]);
+      errors.push(`/me/assigned_instagram_accounts(${fields}): ${msg}`);
+      log.warn("oauth.unified_assigned_accounts_failed", { fields, err: msg });
+    }
+  }
+
+  // 2. Fallback: inspect granular_scopes via /debug_token to get authorized Instagram account ID(s), then fetch /{igId}.
   try {
     const debug = await graphRequest({
       path: `${FB_GRAPH_BASE_URL}/debug_token`,
