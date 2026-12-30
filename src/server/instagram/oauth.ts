@@ -193,6 +193,8 @@ async function fetchUnifiedInstagramProfile(
   appId: string,
   appSecret: string,
 ): Promise<{ user_id: string; username: string; name?: string; profile_picture_url?: string }> {
+  const errors: string[] = [];
+
   // 1. Primary path for Unified Login (works without business_management):
   //    inspect granular_scopes via /debug_token to get the authorized Instagram account ID(s), then fetch /{igId}.
   try {
@@ -205,28 +207,38 @@ async function fetchUnifiedInstagramProfile(
       schema: debugTokenSchema,
       retries: 0,
     });
-    const igScopes = (debug.data?.granular_scopes ?? []).filter((s) => s.scope.startsWith("instagram_"));
+    const allScopes = debug.data?.granular_scopes ?? [];
+    const igScopes = allScopes.filter((s) => s.scope.startsWith("instagram_"));
     const targetIds = [...new Set(igScopes.flatMap((s) => s.target_ids ?? []))];
+    if (targetIds.length === 0) {
+      errors.push(`debug_token: no instagram target_ids (scopes=${allScopes.map((s) => s.scope).join(",")})`);
+    }
     for (const igId of targetIds) {
-      try {
-        const ig = await graphRequest({
-          path: `/${igId}`,
-          query: { fields: "id,username,name,profile_picture_url" },
-          accessToken,
-          schema: unifiedIgAccountSchema,
-        });
-        return {
-          user_id: ig.id,
-          username: ig.username,
-          name: ig.name,
-          profile_picture_url: ig.profile_picture_url,
-        };
-      } catch (err) {
-        log.warn("oauth.unified_target_id_lookup_failed", { igId, err: safeErrorMessage(err, [accessToken]) });
+      for (const fields of ["id,username,name,profile_picture_url", "id,username"]) {
+        try {
+          const ig = await graphRequest({
+            path: `/${igId}`,
+            query: { fields },
+            accessToken,
+            schema: unifiedIgAccountSchema,
+          });
+          return {
+            user_id: ig.id,
+            username: ig.username,
+            name: ig.name,
+            profile_picture_url: ig.profile_picture_url,
+          };
+        } catch (err) {
+          const msg = safeErrorMessage(err, [accessToken]);
+          errors.push(`/${igId}(${fields}): ${msg}`);
+          log.warn("oauth.unified_target_id_lookup_failed", { igId, fields, err: msg });
+        }
       }
     }
   } catch (err) {
-    log.warn("oauth.unified_debug_token_failed", { err: safeErrorMessage(err, [accessToken, appSecret]) });
+    const msg = safeErrorMessage(err, [accessToken, appSecret]);
+    errors.push(`debug_token: ${msg}`);
+    log.warn("oauth.unified_debug_token_failed", { err: msg });
   }
 
   // 2. Fallback: Business Portfolio owned/client Instagram accounts (when business_management is granted).
@@ -252,29 +264,35 @@ async function fetchUnifiedInstagramProfile(
       }
     }
   } catch (err) {
-    log.warn("oauth.unified_businesses_lookup_failed", { err: safeErrorMessage(err, [accessToken]) });
+    const msg = safeErrorMessage(err, [accessToken]);
+    errors.push(`/me/businesses: ${msg}`);
+    log.warn("oauth.unified_businesses_lookup_failed", { err: msg });
   }
 
   // 3. Fallback: Facebook Pages linked to an Instagram Business account.
-  const pages = await graphRequest({
-    path: "/me/accounts",
-    query: { fields: "instagram_business_account{id,username,name,profile_picture_url}" },
-    accessToken,
-    schema: unifiedPagesSchema,
-  });
-  for (const p of pages.data ?? []) {
-    const ig = p.instagram_business_account;
-    if (ig) {
-      return {
-        user_id: ig.id,
-        username: ig.username,
-        name: ig.name,
-        profile_picture_url: ig.profile_picture_url,
-      };
+  try {
+    const pages = await graphRequest({
+      path: "/me/accounts",
+      query: { fields: "instagram_business_account{id,username,name,profile_picture_url}" },
+      accessToken,
+      schema: unifiedPagesSchema,
+    });
+    for (const p of pages.data ?? []) {
+      const ig = p.instagram_business_account;
+      if (ig) {
+        return {
+          user_id: ig.id,
+          username: ig.username,
+          name: ig.name,
+          profile_picture_url: ig.profile_picture_url,
+        };
+      }
     }
+  } catch (err) {
+    errors.push(`/me/accounts: ${safeErrorMessage(err, [accessToken])}`);
   }
 
-  throw new Error("No Instagram professional account found for this Meta Unified Login token");
+  throw new Error(errors.join(" | ").slice(0, 300) || "No Instagram professional account found");
 }
 
 /**

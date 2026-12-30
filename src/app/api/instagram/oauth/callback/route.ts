@@ -47,7 +47,8 @@ export async function GET(req: NextRequest) {
   } catch (err) {
     const code = err instanceof OAuthFlowError ? err.code : "token_exchange_failed";
     const cause = err instanceof OAuthFlowError ? err.cause : err;
-    log.warn("oauth.connect_failed", { reason: code, err: safeErrorMessage(cause) });
-    return back(`error=${code}`);
+    const detail = safeErrorMessage(cause, [], 220);
+    log.warn("oauth.connect_failed", { reason: code, err: detail });
+    return back(`error=${code}&detail=${encodeURIComponent(detail)}`);
   }
 }

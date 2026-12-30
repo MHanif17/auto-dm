@@ -40,7 +40,7 @@ const OAUTH_ERRORS: Record<string, string> = {
 export default async function SettingsPage({
   searchParams,
 }: {
-  searchParams: Promise<{ tab?: string; connected?: string; error?: string; warning?: string }>;
+  searchParams: Promise<{ tab?: string; connected?: string; error?: string; detail?: string; warning?: string }>;
 }) {
   const user = await requireUser();
   const [sp, settings, account, apiKeys, anyDelivery, webhookRequests] = await Promise.all([
@@ -70,7 +70,9 @@ export default async function SettingsPage({
     flashes.push({
       type: "error",
       message: "Instagram connection failed",
-      description: OAUTH_ERRORS[sp.error] ?? "Please try again.",
+      description: sp.detail
+        ? `${OAUTH_ERRORS[sp.error] ?? "Please try again."} (${sp.detail})`
+        : (OAUTH_ERRORS[sp.error] ?? "Please try again."),
     });
 
   const base = appUrl();
