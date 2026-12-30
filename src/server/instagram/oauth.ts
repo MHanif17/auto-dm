@@ -52,24 +52,35 @@ export function oauthRedirectUri(): string {
 
 /* ---------------------------------- state ---------------------------------- */
 
-function signState(state: string): string {
-  return createHmac("sha256", deriveKey("session")).update(`ig-oauth:${state}`).digest("base64url");
+function signState(payload: string): string {
+  return createHmac("sha256", deriveKey("session")).update(`ig-oauth:${payload}`).digest("base64url");
 }
 
-/** New CSRF state: `state` goes to Instagram, `cookieValue` into an httpOnly cookie. */
+/** New CSRF state: self-signed with timestamp so it survives cross-site redirects from facebook.com. */
 export function createOAuthState(): { state: string; cookieValue: string } {
-  const state = randomToken(32);
-  return { state, cookieValue: `${state}.${signState(state)}` };
+  const nonce = randomToken(16);
+  const ts = Math.floor(Date.now() / 1000).toString(36);
+  const payload = `${nonce}.${ts}`;
+  const signed = `${payload}.${signState(payload)}`;
+  return { state: signed, cookieValue: signed };
 }
 
-/** Timing-safe check that the returned `state` matches the signed cookie. */
+/** Timing-safe check that the returned `state` is genuinely signed by this server and not expired. */
 export function verifyOAuthState(returnedState: string | null, cookieValue: string | undefined): boolean {
-  if (!returnedState || !cookieValue) return false;
-  const dot = cookieValue.lastIndexOf(".");
-  if (dot <= 0) return false;
-  const state = cookieValue.slice(0, dot);
-  const sig = cookieValue.slice(dot + 1);
-  return safeEqual(sig, signState(state)) && safeEqual(state, returnedState);
+  if (!returnedState) return false;
+  // Fast path: exact match with httpOnly cookie (if browser sent it)
+  if (cookieValue && safeEqual(returnedState, cookieValue)) return true;
+  // Fallback: verify self-signed state + expiry (handles facebook.com cross-site redirect dropping Lax cookies)
+  const parts = returnedState.split(".");
+  if (parts.length !== 3) return false;
+  const [nonce, tsStr, sig] = parts;
+  if (!nonce || !tsStr || !sig) return false;
+  const payload = `${nonce}.${tsStr}`;
+  if (!safeEqual(sig, signState(payload))) return false;
+  const ts = Number.parseInt(tsStr, 36);
+  if (!Number.isFinite(ts)) return false;
+  const ageSeconds = Math.floor(Date.now() / 1000) - ts;
+  return ageSeconds >= -60 && ageSeconds <= OAUTH_STATE_MAX_AGE_S;
 }
 
 /* ---------------------------------- flow ----------------------------------- */
