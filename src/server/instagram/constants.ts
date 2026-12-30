@@ -11,6 +11,17 @@ export const GRAPH_API_VERSION = "v25.0";
 export const GRAPH_HOST = "https://graph.instagram.com";
 export const GRAPH_BASE_URL = `${GRAPH_HOST}/${GRAPH_API_VERSION}`;
 
+/** Meta Unified Login (graph.facebook.com) endpoints for newer Meta apps. */
+export const FB_GRAPH_HOST = "https://graph.facebook.com";
+export const FB_GRAPH_BASE_URL = `${FB_GRAPH_HOST}/${GRAPH_API_VERSION}`;
+export const FB_AUTHORIZE_URL = `https://www.facebook.com/${GRAPH_API_VERSION}/dialog/oauth`;
+export const FB_TOKEN_URL = `${FB_GRAPH_BASE_URL}/oauth/access_token`;
+
+/** Unified Login (SUAT / Facebook Login for Business) tokens start with `EAA` and target graph.facebook.com. */
+export function isUnifiedToken(accessToken?: string): boolean {
+  return Boolean(accessToken?.startsWith("EAA"));
+}
+
 /** Authorization dialog (user-facing). */
 export const IG_AUTHORIZE_URL = "https://www.instagram.com/oauth/authorize";
 /** Code -> short-lived token exchange (note: api.instagram.com, not graph). */

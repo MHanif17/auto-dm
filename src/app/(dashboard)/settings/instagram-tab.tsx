@@ -76,6 +76,7 @@ export type MetaReviewUrls = {
 export function InstagramTab(props: {
   appId: string;
   appSecretConfigured: boolean;
+  loginConfigId: string;
   account: Account | null;
   webhookUrl: string;
   redirectUri: string;
@@ -92,6 +93,7 @@ export function InstagramTab(props: {
       <MetaAppCard
         appId={props.appId}
         secretConfigured={props.appSecretConfigured}
+        loginConfigId={props.loginConfigId}
         redirectUri={props.redirectUri}
       />
       <ConnectionCard account={props.account} configured={configured} />
@@ -145,15 +147,17 @@ function CopyField({
 function MetaAppCard({
   appId,
   secretConfigured,
+  loginConfigId,
   redirectUri,
 }: {
   appId: string;
   secretConfigured: boolean;
+  loginConfigId: string;
   redirectUri: string;
 }) {
   const router = useRouter();
   const [pending, start] = useTransition();
-  const [values, setValues] = useState({ appId, appSecret: "" });
+  const [values, setValues] = useState({ appId, appSecret: "", loginConfigId });
   const [errors, setErrors] = useState<FieldErrors>({});
 
   return (
@@ -180,7 +184,8 @@ function MetaAppCard({
         <CardHeader>
           <CardTitle>Meta app</CardTitle>
           <CardDescription>
-            From developers.facebook.com → your app → Instagram → API setup with Instagram login.
+            Supports both classic Instagram Login and newer Meta Unified Login (fill Configuration ID below for Unified
+            Login).
           </CardDescription>
           <CardAction>
             {appId && secretConfigured ? (
@@ -197,7 +202,7 @@ function MetaAppCard({
         <CardContent className="grid gap-4">
           <div className="grid gap-4 sm:grid-cols-2">
             <div className="grid gap-2">
-              <Label htmlFor="meta-app-id">Instagram App ID</Label>
+              <Label htmlFor="meta-app-id">Meta / Instagram App ID</Label>
               <Input
                 id="meta-app-id"
                 inputMode="numeric"
@@ -211,7 +216,7 @@ function MetaAppCard({
             </div>
             <div className="grid gap-2">
               <Label htmlFor="meta-app-secret" className="flex items-center gap-2">
-                Instagram App Secret
+                Meta / Instagram App Secret
                 {secretConfigured ? (
                   <span className="text-success inline-flex items-center gap-1 text-xs font-normal">
                     <ShieldCheck className="size-3.5" aria-hidden /> stored encrypted
@@ -233,11 +238,29 @@ function MetaAppCard({
               <FieldError id="meta-app-secret-error" errors={errors.appSecret} />
             </div>
           </div>
+          <div className="grid gap-2">
+            <Label htmlFor="meta-login-config-id">Unified Login Configuration ID (optional)</Label>
+            <Input
+              id="meta-login-config-id"
+              inputMode="numeric"
+              autoComplete="off"
+              placeholder="Leave blank for classic Instagram Login"
+              value={values.loginConfigId}
+              onChange={(e) => setValues((v) => ({ ...v, loginConfigId: e.target.value }))}
+              aria-invalid={!!errors.loginConfigId}
+              aria-describedby={`meta-login-config-id-help${errors.loginConfigId ? " meta-login-config-id-error" : ""}`}
+            />
+            <p id="meta-login-config-id-help" className="text-muted-foreground text-xs">
+              For newer Meta apps with Unified Login: use App ID &amp; App Secret from App Settings → Basic, and paste
+              the Login Configuration ID here.
+            </p>
+            <FieldError id="meta-login-config-id-error" errors={errors.loginConfigId} />
+          </div>
           <CopyField
             id="oauth-redirect"
             label="OAuth redirect URI"
             value={redirectUri}
-            help="Add this under “Valid OAuth Redirect URIs” in the Instagram business login settings."
+            help="Add this under “Valid OAuth Redirect URIs” in Instagram Business Login or Unified Login configuration."
           />
         </CardContent>
         <CardFooter className="justify-end border-t">

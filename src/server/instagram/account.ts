@@ -4,7 +4,7 @@ import { z } from "zod";
 import { decrypt, encrypt } from "@/server/crypto";
 import { db, retryable } from "@/server/db/client";
 import { instagramAccounts, type InstagramAccount } from "@/server/db/schema";
-import { IG_REFRESH_TOKEN_URL } from "./constants";
+import { IG_REFRESH_TOKEN_URL, isUnifiedToken } from "./constants";
 import { graphId, graphRequest } from "./graph";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -79,10 +79,11 @@ export async function disconnectAccount(): Promise<void> {
   const account = await getActiveAccount();
   if (!account) return;
   try {
+    const token = getAccessToken(account);
     await graphRequest({
       method: "DELETE",
-      path: "/me/subscribed_apps",
-      accessToken: getAccessToken(account),
+      path: isUnifiedToken(token) ? `/${account.igUserId}/subscribed_apps` : "/me/subscribed_apps",
+      accessToken: token,
       schema: z.unknown(),
       retries: 0,
       timeoutMs: 5_000,
@@ -142,9 +143,10 @@ export async function listMedia(opts: { limit?: number; after?: string | null } 
   const account = await getActiveAccount();
   if (!account) throw new Error("No Instagram account connected");
   const limit = Math.min(Math.max(Math.trunc(opts.limit ?? 24), 1), 50);
+  const token = getAccessToken(account);
   const page = await graphRequest({
-    path: "/me/media",
-    accessToken: getAccessToken(account),
+    path: isUnifiedToken(token) ? `/${account.igUserId}/media` : "/me/media",
+    accessToken: token,
     query: {
       fields: "id,caption,media_type,media_product_type,media_url,permalink,thumbnail_url,timestamp",
       limit,
@@ -187,6 +189,10 @@ export async function refreshTokenIfNeeded(
   account: InstagramAccount,
   opts: { force?: boolean; now?: Date } = {},
 ): Promise<RefreshResult> {
+  const token = getAccessToken(account);
+  // Unified Login (SUAT) tokens cannot be refreshed via ig_refresh_token and typically never expire.
+  if (isUnifiedToken(token)) return { refreshed: false, expiresAt: account.tokenExpiresAt };
+
   const now = opts.now ?? new Date();
   const expiresAt = account.tokenExpiresAt;
   const due = !expiresAt || expiresAt.getTime() - now.getTime() < REFRESH_THRESHOLD_DAYS * DAY_MS;
@@ -195,7 +201,7 @@ export async function refreshTokenIfNeeded(
   const res = await graphRequest({
     path: IG_REFRESH_TOKEN_URL,
     query: { grant_type: "ig_refresh_token" },
-    accessToken: getAccessToken(account),
+    accessToken: token,
     schema: tokenResponseSchema,
   });
   const newExpiresAt = res.expires_in ? new Date(now.getTime() + res.expires_in * 1000) : null;

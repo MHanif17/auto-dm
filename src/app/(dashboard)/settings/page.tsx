@@ -113,6 +113,7 @@ export default async function SettingsPage({
           <InstagramTab
             appId={settings["meta.appId"].value ?? ""}
             appSecretConfigured={settings["meta.appSecret"].configured}
+            loginConfigId={settings["meta.loginConfigId"].value ?? ""}
             account={
               account
                 ? {

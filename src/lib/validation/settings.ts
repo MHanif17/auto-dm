@@ -13,6 +13,13 @@ export const metaAppSchema = z.object({
     .refine((v) => v === "" || (v.length >= 16 && v.length <= 128), "The App Secret is 16–128 characters")
     .optional()
     .default(""),
+  /** Optional Unified Login Configuration ID (leave blank for classic Instagram Login). */
+  loginConfigId: z
+    .string()
+    .trim()
+    .refine((v) => v === "" || /^\d{5,30}$/.test(v), "Configuration ID must be a number (5–30 digits)")
+    .optional()
+    .default(""),
 });
 
 export const processingSchema = z.object({

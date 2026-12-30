@@ -89,10 +89,11 @@ export const saveMetaAppAction = authedAction(
   "settings",
   "save_meta_app",
   metaAppSchema,
-  async ({ appId, appSecret }) => {
+  async ({ appId, appSecret, loginConfigId }) => {
     await setSetting("meta.appId", appId);
     if (appSecret) await setSetting("meta.appSecret", appSecret);
-    log.info("meta_app.saved", { secretUpdated: !!appSecret });
+    await setSetting("meta.loginConfigId", loginConfigId ?? "");
+    log.info("meta_app.saved", { secretUpdated: !!appSecret, unifiedLogin: !!loginConfigId });
     revalidatePath("/settings");
     revalidatePath("/dashboard");
     return ok();
@@ -143,7 +144,7 @@ export const resubscribeWebhooksAction = authedAction(
     if (!account || !account.accessTokenEnc) {
       throw new AppError("NOT_CONFIGURED", "Connect an Instagram account first.");
     }
-    const status = await subscribeAndRecord(getAccessToken(account), "manual");
+    const status = await subscribeAndRecord(getAccessToken(account), "manual", account.igUserId);
     revalidatePath("/settings");
     if (!status.ok) {
       return fail(
