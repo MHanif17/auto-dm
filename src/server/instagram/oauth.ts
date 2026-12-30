@@ -10,6 +10,7 @@ import { getSettings, setSetting } from "@/server/settings";
 import { tokenResponseSchema, upsertAccount } from "./account";
 import {
   FB_AUTHORIZE_URL,
+  FB_GRAPH_BASE_URL,
   FB_TOKEN_URL,
   IG_AUTHORIZE_URL,
   IG_LONG_TOKEN_URL,
@@ -172,10 +173,63 @@ export interface ConnectResult {
   subscribed: boolean;
 }
 
+const debugTokenSchema = z.object({
+  data: z
+    .object({
+      granular_scopes: z
+        .array(
+          z.object({
+            scope: z.string(),
+            target_ids: z.array(z.string()).optional(),
+          }),
+        )
+        .optional(),
+    })
+    .optional(),
+});
+
 async function fetchUnifiedInstagramProfile(
   accessToken: string,
+  appId: string,
+  appSecret: string,
 ): Promise<{ user_id: string; username: string; name?: string; profile_picture_url?: string }> {
-  // 1. Try Business Portfolio owned/client Instagram accounts (Unified Login primary path).
+  // 1. Primary path for Unified Login (works without business_management):
+  //    inspect granular_scopes via /debug_token to get the authorized Instagram account ID(s), then fetch /{igId}.
+  try {
+    const debug = await graphRequest({
+      path: `${FB_GRAPH_BASE_URL}/debug_token`,
+      query: {
+        input_token: accessToken,
+        access_token: `${appId}|${appSecret}`,
+      },
+      schema: debugTokenSchema,
+      retries: 0,
+    });
+    const igScopes = (debug.data?.granular_scopes ?? []).filter((s) => s.scope.startsWith("instagram_"));
+    const targetIds = [...new Set(igScopes.flatMap((s) => s.target_ids ?? []))];
+    for (const igId of targetIds) {
+      try {
+        const ig = await graphRequest({
+          path: `/${igId}`,
+          query: { fields: "id,username,name,profile_picture_url" },
+          accessToken,
+          schema: unifiedIgAccountSchema,
+        });
+        return {
+          user_id: ig.id,
+          username: ig.username,
+          name: ig.name,
+          profile_picture_url: ig.profile_picture_url,
+        };
+      } catch (err) {
+        log.warn("oauth.unified_target_id_lookup_failed", { igId, err: safeErrorMessage(err, [accessToken]) });
+      }
+    }
+  } catch (err) {
+    log.warn("oauth.unified_debug_token_failed", { err: safeErrorMessage(err, [accessToken, appSecret]) });
+  }
+
+  // 2. Fallback: Business Portfolio owned/client Instagram accounts (when business_management is granted).
   try {
     const biz = await graphRequest({
       path: "/me/businesses",
@@ -201,7 +255,7 @@ async function fetchUnifiedInstagramProfile(
     log.warn("oauth.unified_businesses_lookup_failed", { err: safeErrorMessage(err, [accessToken]) });
   }
 
-  // 2. Fallback: Facebook Pages linked to an Instagram Business account.
+  // 3. Fallback: Facebook Pages linked to an Instagram Business account.
   const pages = await graphRequest({
     path: "/me/accounts",
     query: { fields: "instagram_business_account{id,username,name,profile_picture_url}" },
@@ -278,7 +332,7 @@ export async function completeOAuth(rawCode: string): Promise<ConnectResult> {
   let profile: z.infer<typeof profileSchema>;
   try {
     if (loginConfigId || isUnifiedToken(longToken.access_token)) {
-      profile = await fetchUnifiedInstagramProfile(longToken.access_token);
+      profile = await fetchUnifiedInstagramProfile(longToken.access_token, appId, appSecret);
     } else {
       profile = await graphRequest({
         path: "/me",
