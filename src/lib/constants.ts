@@ -1,4 +1,4 @@
-export const APP_NAME = "AutoDM";
+export const APP_NAME = process.env.NEXT_PUBLIC_APP_NAME?.trim() || "AutoDM";
 export const REPO_URL = "https://github.com/ilramdhan/auto-dm";
 
 /** Meta limits (Instagram API with Instagram Login). */
